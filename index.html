@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NES Arcade</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1b1b1f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  :root {
+    --bg: #1b1b1f;
+    --panel: #26262c;
+    --cart: #c9c8c2;
+    --cart-dark: #9d9c96;
+    --label: #f2efe6;
+    --ink: #1b1b1f;
+    --red: #d3202f;
+    --text: #ecebe6;
+    --muted: #9a99a3;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  body { min-height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+
+  header { padding: 28px 20px 8px; max-width: 980px; margin: 0 auto; }
+  h1 { margin: 0; font-size: clamp(28px, 6vw, 44px); letter-spacing: -0.02em; font-weight: 800; }
+  h1 span { color: var(--red); }
+  header p { margin: 8px 0 0; color: var(--muted); font-size: 15px; line-height: 1.5; max-width: 52ch; }
+
+  main { max-width: 980px; margin: 0 auto; padding: 16px 20px 48px; }
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 8px 0 20px; }
+  input[type=search] { flex: 1 1 220px; min-width: 0; padding: 12px 14px; font-size: 16px; color: var(--text);
+    background: var(--panel); border: 1px solid #3a3a42; border-radius: 10px; }
+  input[type=search]:focus-visible, button:focus-visible, .cart:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
+  .btn { padding: 12px 16px; font-size: 15px; font-weight: 600; color: var(--text); background: var(--panel);
+    border: 1px solid #3a3a42; border-radius: 10px; cursor: pointer; }
+  .btn:active { transform: translateY(1px); }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px; }
+
+  /* Cartridge cards */
+  .cart { position: relative; display: block; width: 100%; padding: 0; border: 0; cursor: pointer; text-align: left;
+    color: var(--ink); background: linear-gradient(var(--cart), var(--cart-dark)); border-radius: 6px 6px 10px 10px;
+    aspect-ratio: 5 / 6; overflow: hidden; box-shadow: 0 6px 0 #6d6c67, 0 10px 16px rgba(0,0,0,.4);
+    transition: transform .12s ease, box-shadow .12s ease; }
+  .cart::before { content: ""; position: absolute; left: 10%; right: 10%; bottom: 0; height: 12%;
+    background: repeating-linear-gradient(90deg, #4a4944 0 4px, #6d6c67 4px 8px); border-radius: 3px 3px 0 0; }
+  .cart:hover { transform: translateY(-3px); }
+  .cart:active { transform: translateY(3px); box-shadow: 0 2px 0 #6d6c67, 0 4px 8px rgba(0,0,0,.4); }
+  .cart .grip { position: absolute; top: 6%; left: 8%; right: 8%; height: 4px; border-radius: 2px;
+    background: repeating-linear-gradient(90deg, #8a8982 0 6px, transparent 6px 10px); }
+  .cart .label { position: absolute; left: 9%; right: 9%; top: 16%; bottom: 20%; background: var(--label);
+    border: 2px solid #3a3a42; border-radius: 4px; display: flex; flex-direction: column; justify-content: space-between; padding: 10px; }
+  .cart .stripe { height: 8px; background: var(--red); border-radius: 2px; }
+  .cart .title { font-weight: 800; font-size: 15px; line-height: 1.2; letter-spacing: -0.01em; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .cart .tag { font-size: 11px; color: #55545c; }
+
+  .empty { color: var(--muted); padding: 24px 0; line-height: 1.6; }
+  .empty code { background: var(--panel); padding: 2px 6px; border-radius: 4px; color: var(--text); }
+
+  /* Player overlay */
+  #player { position: fixed; inset: 0; z-index: 50; background: #000; display: none; }
+  #player.on { display: block; }
+  #player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+  #exit { position: absolute; z-index: 60; top: calc(env(safe-area-inset-top) + 8px); left: calc(env(safe-area-inset-left) + 8px);
+    padding: 8px 14px; font-size: 14px; font-weight: 700; color: #fff; background: rgba(0,0,0,.55);
+    border: 1px solid rgba(255,255,255,.35); border-radius: 999px; cursor: pointer; opacity: .75; }
+  #exit:hover, #exit:focus-visible { opacity: 1; }
+  #rotate { display: none; position: absolute; z-index: 55; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 12px); transform: translateX(-50%);
+    padding: 6px 12px; font-size: 12px; color: #fff; background: rgba(0,0,0,.6); border-radius: 999px; pointer-events: none; }
+  @media (orientation: portrait) and (pointer: coarse) { #player.on #rotate { display: block; animation: hide 6s forwards; } }
+  @keyframes hide { 0%, 80% { opacity: 1 } 100% { opacity: 0; visibility: hidden } }
+  @media (prefers-reduced-motion: reduce) { .cart { transition: none; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>NES <span>Arcade</span></h1>
+  <p>Pick a cartridge and play in your browser. Works on iPhone, Android and desktop; touch controls appear on phones, keyboard and gamepads work on desktop.</p>
+</header>
+
+<main>
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="Search games" aria-label="Search games" autocomplete="off">
+    <button id="pick" class="btn" type="button">Open a ROM from this device</button>
+    <input id="file" type="file" accept=".nes,.zip" hidden>
+  </div>
+  <div id="grid" class="grid"></div>
+  <div id="empty" class="empty" hidden></div>
+</main>
+
+<div id="player" role="dialog" aria-modal="true" aria-label="Game player">
+  <button id="exit" type="button">&#x2715; Exit</button>
+  <div id="rotate">Rotate your phone sideways for a bigger screen</div>
+</div>
+
+<script>
+/* ------------------------------------------------------------------
+   1. YOUR GAMES
+   List the file names that are inside the "assets" folder, exactly as
+   they are written there (GitHub Pages is case-sensitive).
+   The title shown on the cartridge is made from the file name.
+------------------------------------------------------------------- */
+const ROM_FOLDER = 'assets/';
+const ROMS = [
+  // 'Super Mario Bros.nes',
+  // 'Contra.nes',
+  // 'Tetris.nes',
+];
+
+/* Optional: instead of editing the list above, you can add a file called
+   assets/games.json containing an array of file names, e.g. ["Contra.nes","Tetris.nes"].
+   If that file exists it is used automatically. */
+
+/* ------------------------------------------------------------------
+   2. EMULATOR SETTINGS
+------------------------------------------------------------------- */
+const EJS_DATA = 'https://cdn.emulatorjs.org/stable/data/';
+const CORE = 'nes';
+
+/* ------------------------------------------------------------------ */
+const $ = (id) => document.getElementById(id);
+const grid = $('grid'), empty = $('empty'), player = $('player');
+let games = [];            // [{ title, url }]
+let frame = null;
+let localUrl = null;
+
+const prettify = (file) => file
+  .replace(/\.(nes|zip)$/i, '')
+  .replace(/[_]+/g, ' ')
+  .replace(/\s*[\(\[].*?[\)\]]/g, '')   // drop (USA), [!] etc.
+  .replace(/\s+/g, ' ').trim() || file;
+
+const toGame = (file) => ({
+  title: prettify(file),
+  url: new URL(ROM_FOLDER + encodeURIComponent(file), location.href).href
+});
+
+async function loadList() {
+  let files = ROMS.slice();
+  try {
+    const r = await fetch(ROM_FOLDER + 'games.json', { cache: 'no-cache' });
+    if (r.ok) { const j = await r.json(); if (Array.isArray(j) && j.length) files = j; }
+  } catch (e) { /* no games.json, use the list above */ }
+  games = files.map(toGame).sort((a, b) => a.title.localeCompare(b.title));
+  render();
+}
+
+function render() {
+  const q = $('search').value.trim().toLowerCase();
+  const list = games.filter((g) => g.title.toLowerCase().includes(q));
+  grid.textContent = '';
+  for (const g of list) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'cart'; b.setAttribute('aria-label', 'Play ' + g.title);
+    b.innerHTML = '<span class="grip"></span><span class="label"><span class="stripe"></span>' +
+      '<span class="title"></span><span class="tag">NES</span></span>';
+    b.querySelector('.title').textContent = g.title;
+    b.addEventListener('click', () => play(g.url, g.title));
+    grid.appendChild(b);
+  }
+  empty.hidden = list.length > 0;
+  if (!list.length) {
+    empty.innerHTML = games.length
+      ? 'No games match your search.'
+      : 'No games listed yet. Add your file names to the <code>ROMS</code> list in this file, or use “Open a ROM from this device”.';
+  }
+}
+
+/* The emulator is a global singleton, so every game runs in its own iframe.
+   Removing the iframe fully resets audio, input and memory. */
+function play(url, title, isLocal) {
+  stop();
+  if (isLocal) localUrl = url;   // revoked when the player closes
+  const safe = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
+  const html = '<!doctype html><html><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">' +
+    '<style>html,body,#game{margin:0;width:100%;height:100%;background:#000;overflow:hidden}</style></head>' +
+    '<body><div id="game"></div><script>' +
+    'EJS_player="#game";' +
+    'EJS_core=' + safe(CORE) + ';' +
+    'EJS_gameUrl=' + safe(url) + ';' +
+    'EJS_gameName=' + safe(title) + ';' +
+    'EJS_pathtodata=' + safe(EJS_DATA) + ';' +
+    'EJS_startOnLoaded=false;' +     // shows a Play button: the tap unlocks audio on iOS
+    'EJS_threads=false;' +           // no special server headers needed (GitHub Pages friendly)
+    'EJS_color="#d3202f";' +
+    'EJS_language="en";' +
+    '<\/script><script src="' + EJS_DATA + 'loader.js"><\/script></body></html>';
+
+  frame = document.createElement('iframe');
+  frame.setAttribute('allow', 'autoplay; fullscreen; gamepad; gyroscope');
+  frame.setAttribute('allowfullscreen', '');
+  frame.title = title;
+  frame.srcdoc = html;
+  player.insertBefore(frame, player.firstChild);
+  player.classList.add('on');
+  document.documentElement.style.overflow = 'hidden';
+  history.pushState({ playing: true }, '');
+}
+
+function stop() {
+  if (frame) { frame.remove(); frame = null; }
+  player.classList.remove('on');
+  document.documentElement.style.overflow = '';
+  if (localUrl) { URL.revokeObjectURL(localUrl); localUrl = null; }
+}
+
+function exitGame() {
+  if (history.state && history.state.playing) history.back(); else stop();
+}
+
+$('exit').addEventListener('click', exitGame);
+addEventListener('popstate', () => { if (player.classList.contains('on')) stop(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && player.classList.contains('on')) exitGame(); });
+$('search').addEventListener('input', render);
+
+/* Play a ROM chosen from the device (nothing is uploaded anywhere) */
+$('pick').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  play(URL.createObjectURL(f), prettify(f.name), true);
+  e.target.value = '';
+});
+
+loadList();
+</script>
+</body>
+</html>
