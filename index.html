@@ -88,7 +88,7 @@
   <div class="toolbar">
     <input id="search" type="search" placeholder="Search games" aria-label="Search games" autocomplete="off">
     <button id="pick" class="btn" type="button">Open a ROM from this device</button>
-    <input id="file" type="file" accept=".nes,.zip" hidden>
+    <input id="file" type="file" accept=".nes,.pce,.zip" hidden>
   </div>
   <div id="grid" class="grid"></div>
   <div id="empty" class="empty" hidden></div>
@@ -121,7 +121,8 @@ const ROMS = [
    2. EMULATOR SETTINGS
 ------------------------------------------------------------------- */
 const EJS_DATA = 'https://cdn.emulatorjs.org/stable/data/';
-const CORE = 'nes';
+const CORES = { nes: 'nes', pce: 'pce' };   // file extension -> EmulatorJS core (.zip is treated as NES)
+const coreFor = (file) => CORES[(file.split('.').pop() || '').toLowerCase()] || 'nes';
 
 /* ------------------------------------------------------------------ */
 const $ = (id) => document.getElementById(id);
@@ -131,15 +132,34 @@ let frame = null;
 let localUrl = null;
 
 const prettify = (file) => file
-  .replace(/\.(nes|zip)$/i, '')
+  .replace(/\.(nes|pce|zip)$/i, '')
   .replace(/[_]+/g, ' ')
   .replace(/\s*[\(\[].*?[\)\]]/g, '')   // drop (USA), [!] etc.
   .replace(/\s+/g, ' ').trim() || file;
 
 const toGame = (file) => ({
   title: prettify(file),
+  core: coreFor(file),
+  file,
   url: new URL(ROM_FOLDER + encodeURIComponent(file), location.href).href
 });
+
+/* Auto-discovery: on <user>.github.io/<repo>/ the page asks GitHub's public API
+   which files are in the assets folder (default branch). Public repos only. */
+async function discoverOnGitHub() {
+  try {
+    const host = location.hostname;
+    if (!host.endsWith('.github.io')) return [];
+    const user = host.split('.')[0];
+    const seg = location.pathname.split('/').filter(Boolean)[0];
+    const repo = (seg && !/\.html?$/i.test(seg)) ? seg : host;
+    const dir = ROM_FOLDER.replace(/\/$/, '');
+    const r = await fetch('https://api.github.com/repos/' + user + '/' + repo + '/contents/' + dir);
+    if (!r.ok) return [];
+    const items = await r.json();
+    return items.filter((i) => i.type === 'file' && /\.(nes|pce|zip)$/i.test(i.name)).map((i) => i.name);
+  } catch (e) { return []; }
+}
 
 async function loadList() {
   let files = ROMS.slice();
@@ -147,7 +167,13 @@ async function loadList() {
     const r = await fetch(ROM_FOLDER + 'games.json', { cache: 'no-cache' });
     if (r.ok) { const j = await r.json(); if (Array.isArray(j) && j.length) files = j; }
   } catch (e) { /* no games.json, use the list above */ }
-  games = files.map(toGame).sort((a, b) => a.title.localeCompare(b.title));
+  if (!files.length) files = await discoverOnGitHub();
+  games = files.map(toGame);
+  // if two files end up with the same title (e.g. different regions), show the full file name instead
+  const seen = {};
+  games.forEach((g) => { seen[g.title] = (seen[g.title] || 0) + 1; });
+  games.forEach((g) => { if (seen[g.title] > 1) g.title = g.file.replace(/\.(nes|pce|zip)$/i, ''); });
+  games.sort((a, b) => a.title.localeCompare(b.title));
   render();
 }
 
@@ -159,22 +185,23 @@ function render() {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'cart'; b.setAttribute('aria-label', 'Play ' + g.title);
     b.innerHTML = '<span class="grip"></span><span class="label"><span class="stripe"></span>' +
-      '<span class="title"></span><span class="tag">NES</span></span>';
+      '<span class="title"></span><span class="tag"></span></span>';
     b.querySelector('.title').textContent = g.title;
-    b.addEventListener('click', () => play(g.url, g.title));
+    b.querySelector('.tag').textContent = g.core === 'pce' ? 'PC Engine' : 'NES';
+    b.addEventListener('click', () => play(g.url, g.title, g.core));
     grid.appendChild(b);
   }
   empty.hidden = list.length > 0;
   if (!list.length) {
     empty.innerHTML = games.length
       ? 'No games match your search.'
-      : 'No games listed yet. Add your file names to the <code>ROMS</code> list in this file, or use “Open a ROM from this device”.';
+      : 'No games found. Make sure your .nes files are in the <code>assets</code> folder of a public repo, or list the file names in <code>ROMS</code> (or <code>assets/games.json</code>), or use “Open a ROM from this device”.';
   }
 }
 
 /* The emulator is a global singleton, so every game runs in its own iframe.
    Removing the iframe fully resets audio, input and memory. */
-function play(url, title, isLocal) {
+function play(url, title, core, isLocal) {
   stop();
   if (isLocal) localUrl = url;   // revoked when the player closes
   const safe = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
@@ -183,7 +210,7 @@ function play(url, title, isLocal) {
     '<style>html,body,#game{margin:0;width:100%;height:100%;background:#000;overflow:hidden}</style></head>' +
     '<body><div id="game"></div><script>' +
     'EJS_player="#game";' +
-    'EJS_core=' + safe(CORE) + ';' +
+    'EJS_core=' + safe(core || 'nes') + ';' +
     'EJS_gameUrl=' + safe(url) + ';' +
     'EJS_gameName=' + safe(title) + ';' +
     'EJS_pathtodata=' + safe(EJS_DATA) + ';' +
@@ -225,7 +252,7 @@ $('pick').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', (e) => {
   const f = e.target.files && e.target.files[0];
   if (!f) return;
-  play(URL.createObjectURL(f), prettify(f.name), true);
+  play(URL.createObjectURL(f), prettify(f.name), coreFor(f.name), true);
   e.target.value = '';
 });
 
